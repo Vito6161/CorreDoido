@@ -1,0 +1,409 @@
+
+using UnityEngine;
+using System;
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading;
+
+public class UDPClient : MonoBehaviour
+{
+    [Header("Servidor")]
+    [SerializeField] public string ipServidor;
+    [SerializeField] private int portaServidor = 9050;
+
+    private int playerID = -1;
+
+    private UdpClient cliente;
+    private IPEndPoint destinoServidor;
+
+    private Thread threadRecepcao;
+    private volatile bool clienteAtivo;
+
+    private ConcurrentQueue<string> filaRespostas =
+        new ConcurrentQueue<string>();
+
+    private string status = "Desconectado";
+
+    private bool conectado;
+    private bool aguardandoResposta;
+
+    private int tentativas;
+    private const int maxTentativas = 5;
+    private float proximaTentativa;
+
+    private bool podeFicarPronto;
+    private bool pronto;
+    private string statusPartida = "";
+
+    private void IniciarCliente()
+    {
+        try
+        {
+            // Cria o cliente UDP usando uma porta local automática.
+            cliente = new UdpClient(0);
+
+            clienteAtivo = true;
+
+            // Inicia a thread responsável por receber respostas.
+            threadRecepcao = new Thread(ReceberMensagens);
+            threadRecepcao.IsBackground = true;
+            threadRecepcao.Start();
+
+            Debug.Log("Cliente UDP iniciado.");
+        }
+        catch (Exception e)
+        {
+            status = "Erro ao iniciar cliente";
+            Debug.LogError(e.Message);
+        }
+    }
+
+    public void Conectar()
+    {
+        if (conectado || aguardandoResposta)
+            return;
+
+        // Valida o endereço IP.
+        if (!IPAddress.TryParse(ipServidor, out IPAddress endereco))
+        {
+            status = "Endereço IP inválido";
+            return;
+        }
+
+        try
+        {
+            destinoServidor = new IPEndPoint(
+                endereco,
+                portaServidor
+            );
+
+            if (cliente == null)
+                IniciarCliente();
+
+            if (cliente == null)
+                return;
+
+            conectado = false;
+            aguardandoResposta = true;
+            tentativas = 0;
+
+            status = "Tentando conectar...";
+
+            EnviarPedidoConexao();
+        }
+        catch (Exception e)
+        {
+            status = "Erro na conexão";
+            Debug.LogError(e.Message);
+        }
+    }
+
+    public void EnviarMensagem(string mensagem)
+    {
+        if (!conectado || cliente == null)
+            return;
+
+        try
+        {
+            byte[] dados = Encoding.UTF8.GetBytes(mensagem);
+
+            cliente.Send(
+                dados,
+                dados.Length,
+                destinoServidor
+            );
+        }
+        catch (Exception e)
+        {
+            Debug.LogError("Erro ao enviar mensagem: " + e.Message);
+        }
+    }
+
+    private void EnviarPedidoConexao()
+    {
+        if (!clienteAtivo || cliente == null)
+            return;
+
+        try
+        {
+            byte[] dados = Encoding.UTF8.GetBytes(
+                "CONNECT_REQUEST"
+            );
+
+            cliente.Send(
+                dados,
+                dados.Length,
+                destinoServidor
+            );
+
+            tentativas++;
+
+            Debug.Log("Pedido de conexão enviado. Tentativa: " + tentativas);
+
+            // Caso a resposta não chegue, tenta novamente.
+            proximaTentativa = Time.time + 2f;
+        }
+        catch (Exception e)
+        {
+            status = "Erro ao enviar pedido";
+            aguardandoResposta = false;
+
+            Debug.LogError(e.Message);
+        }
+    }
+
+    private void ReceberMensagens()
+    {
+        while (clienteAtivo)
+        {
+            try
+            {
+                IPEndPoint remetente = new IPEndPoint(
+                    IPAddress.Any,
+                    0
+                );
+
+                byte[] dados = cliente.Receive(ref remetente);
+
+                string mensagem = Encoding.UTF8.GetString(dados);
+
+                // Só aceita respostas do servidor esperado.
+                if (remetente.Equals(destinoServidor))
+                {
+                    filaRespostas.Enqueue(mensagem);
+                }
+            }
+            catch (ObjectDisposedException)
+            {
+                break;
+            }
+            catch (SocketException)
+            {
+                if (clienteAtivo)
+                    filaRespostas.Enqueue("NETWORK_ERROR");
+
+                break;
+            }
+            catch (Exception e)
+            {
+                if (clienteAtivo)
+                    filaRespostas.Enqueue("ERROR: " + e.Message);
+
+                break;
+            }
+        }
+    }
+
+    private void Update()
+    {
+        // Processa as respostas na thread principal.
+        while (filaRespostas.TryDequeue(out string resposta))
+        {
+            ProcessarResposta(resposta);
+        }
+
+        // Reenvia o pedido caso a resposta não tenha chegado.
+        if (aguardandoResposta && Time.time >= proximaTentativa)
+        {
+            if (tentativas < maxTentativas)
+            {
+                EnviarPedidoConexao();
+            }
+            else
+            {
+                aguardandoResposta = false;
+                status = "Servidor não respondeu";
+
+                Debug.LogWarning(status);
+            }
+        }
+    }
+
+    
+    
+    private void ProcessarResposta(string resposta)
+    {
+        Debug.Log("Mensagem do servidor: " + resposta);
+
+        string[] partes = resposta.Split('|');
+
+        switch (partes[0])
+        {
+            case "CONNECTION_ACCEPTED":
+
+                if (partes.Length >= 2 &&
+                    int.TryParse(partes[1], out int id))
+                {
+                    playerID = id;
+                    conectado = true;
+                    aguardandoResposta = false;
+
+                    status = "Conectado! ID: " + playerID;
+                }
+
+                break;
+
+            case "SERVER_FULL":
+
+                conectado = false;
+                aguardandoResposta = false;
+                status = "Servidor cheio";
+
+                break;
+
+            case "WAITING_PLAYER":
+
+                statusPartida = "Aguardando outro jogador...";
+                break;
+
+            case "PREPARING":
+
+                statusPartida = "Partida encontrada! Fique pronto.";
+                podeFicarPronto = true;
+                pronto = false;
+
+                break;
+
+            case "PLAYER_READY":
+
+                if (partes.Length >= 2)
+                {
+                    statusPartida = "Jogador " + partes[1] + " está pronto!";
+                }
+
+                break;
+
+            case "START_COUNTDOWN":
+
+                if (partes.Length >= 2)
+                {
+                    statusPartida = "Corrida começa em " + partes[1];
+                }
+
+                break;
+
+            case "GAME_START":
+
+                statusPartida = "CORRIDA INICIADA!";
+                podeFicarPronto = false;
+
+                Debug.Log("A corrida começou!");
+                break;
+
+            case "NETWORK_ERROR":
+
+                status = "Erro na comunicação";
+                break;
+
+            default:
+
+                status = resposta;
+                break;
+        }
+    }
+
+
+
+    private void OnGUI()
+    {
+        GUILayout.BeginArea(new Rect(10, 10, 300, 250));
+
+        GUILayout.Label("=== CLIENTE UDP ===");
+
+        GUILayout.Label("IP do servidor:");
+        ipServidor = GUILayout.TextField(ipServidor);
+
+        GUILayout.Label("Porta:");
+        string textoPorta = GUILayout.TextField(
+            portaServidor.ToString()
+        );
+
+        if (int.TryParse(textoPorta, out int novaPorta)
+            && novaPorta > 0 && novaPorta <= 65535)
+        {
+            portaServidor = novaPorta;
+        }
+
+        GUILayout.Space(10);
+
+        if (!conectado && !aguardandoResposta)
+        {
+            if (GUILayout.Button("Conectar"))
+            {
+                Conectar();
+            }
+        }
+
+        GUILayout.Label("Status: " + status);
+
+        if (conectado)
+        {
+            GUILayout.Label("Meu ID: " + playerID);
+            GUILayout.Label(statusPartida);
+        }
+
+        if (podeFicarPronto && !pronto)
+        {
+            if (GUILayout.Button("Estou pronto!"))
+            {
+                pronto = true;
+                podeFicarPronto = false;
+
+                EnviarMensagem("PLAYER_READY");
+
+                statusPartida = "Aguardando o outro jogador...";
+            }
+        }
+
+        if (conectado)
+        {
+            GUILayout.Label("Meu ID: " + playerID);
+        }
+
+        if (aguardandoResposta)
+        {
+            GUILayout.Label(
+                "Tentativa: " + tentativas + " / " + maxTentativas
+            );
+        }
+
+        GUILayout.EndArea();
+    }
+
+    private void OnDestroy()
+    {
+        PararCliente();
+    }
+
+    private void OnApplicationQuit()
+    {
+        PararCliente();
+    }
+
+    private void PararCliente()
+    {
+        if (!clienteAtivo)
+            return;
+
+        clienteAtivo = false;
+
+        if (cliente != null)
+        {
+            cliente.Close();
+            cliente = null;
+        }
+
+        if (threadRecepcao != null && threadRecepcao.IsAlive)
+        {
+            threadRecepcao.Join(500);
+            threadRecepcao = null;
+        }
+
+        conectado = false;
+        aguardandoResposta = false;
+
+        Debug.Log("Cliente UDP encerrado.");
+    }
+}
