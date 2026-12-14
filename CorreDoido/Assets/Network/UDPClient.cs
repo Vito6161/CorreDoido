@@ -6,6 +6,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading;
+using System.Globalization;
 
 public class UDPClient : MonoBehaviour
 {
@@ -36,6 +37,46 @@ public class UDPClient : MonoBehaviour
     private bool podeFicarPronto;
     private bool pronto;
     private string statusPartida = "";
+
+    public event Action<int, int, Vector2, float>
+    AoReceberPosicaoAdversario;
+
+    private bool corridaIniciada;
+
+    public bool Conectado
+    {
+        get { return conectado; }
+    }
+
+    public bool CorridaIniciada
+    {
+        get { return corridaIniciada; }
+    }
+
+    public int PlayerID
+    {
+        get { return playerID; }
+    }
+    
+    public static UDPClient Instance
+    {
+        get { return instance; }
+    }
+
+    private static UDPClient instance;
+
+    private void Awake()
+    {
+        if (instance != null && instance != this)
+        {
+            Destroy(gameObject);
+            return;
+        }
+
+        instance = this;
+
+        DontDestroyOnLoad(gameObject);
+    }
 
     private void IniciarCliente()
     {
@@ -285,7 +326,7 @@ public class UDPClient : MonoBehaviour
                 break;
 
             case "GAME_START":
-
+                corridaIniciada = true;
                 statusPartida = "CORRIDA INICIADA!";
                 podeFicarPronto = false;
 
@@ -295,6 +336,31 @@ public class UDPClient : MonoBehaviour
             case "NETWORK_ERROR":
 
                 status = "Erro na comunicação";
+                break;
+
+            case "PLAYER_POSITION":
+
+                if (partes.Length == 6 &&
+                    int.TryParse(partes[1], out int idAdversario) &&
+                    int.TryParse(partes[2], out int sequencia) &&
+                    float.TryParse(partes[3], NumberStyles.Float,
+                        CultureInfo.InvariantCulture, out float x) &&
+                    float.TryParse(partes[4], NumberStyles.Float,
+                        CultureInfo.InvariantCulture, out float y) &&
+                    float.TryParse(partes[5], NumberStyles.Float,
+                        CultureInfo.InvariantCulture, out float rotacao))
+                {
+                    if (idAdversario != playerID)
+                    {
+                        AoReceberPosicaoAdversario?.Invoke(
+                            idAdversario,
+                            sequencia,
+                            new Vector2(x, y),
+                            rotacao
+                        );
+                    }
+                }
+
                 break;
 
             default:
@@ -403,6 +469,8 @@ public class UDPClient : MonoBehaviour
 
         conectado = false;
         aguardandoResposta = false;
+
+        corridaIniciada = false;
 
         Debug.Log("Cliente UDP encerrado.");
     }
