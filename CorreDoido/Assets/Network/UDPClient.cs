@@ -73,6 +73,8 @@ public class UDPClient : MonoBehaviour
     {
         get { return instance; }
     }
+    
+    public bool PodeFicarPronto => podeFicarPronto && !pronto;
 
     private static UDPClient instance;
 
@@ -148,6 +150,7 @@ public class UDPClient : MonoBehaviour
             tentativas = 0;
 
             status = "Tentando conectar...";
+            AoAtualizarStatus?.Invoke(status);
 
             EnviarPedidoConexao();
         }
@@ -273,6 +276,7 @@ public class UDPClient : MonoBehaviour
             {
                 aguardandoResposta = false;
                 status = "Servidor não respondeu";
+                AoAtualizarStatus?.Invoke(status);
 
                 Debug.LogWarning(status);
             }
@@ -310,6 +314,7 @@ public class UDPClient : MonoBehaviour
                 aguardandoResposta = false;
                 status = "Servidor cheio";
                 AoAtualizarStatus?.Invoke(status);
+                
 
                 break;
 
@@ -461,6 +466,9 @@ public class UDPClient : MonoBehaviour
                 case "MATCH_CLOSING":
                 {
                     Debug.Log("O servidor ainda está encerrando a partida anterior. Aguarde.");
+                    AoAtualizarStatus?.Invoke(
+                        "O servidor está encerrando a partida anterior. Aguarde."
+                    );
                     break;
                 }
 
@@ -471,75 +479,6 @@ public class UDPClient : MonoBehaviour
                 break;
         }
     }
-
-
-    
-    private void OnGUI()
-    {
-        GUILayout.BeginArea(new Rect(10, 10, 300, 250));
-
-        GUILayout.Label("=== CLIENTE UDP ===");
-
-        GUILayout.Label("IP do servidor:");
-        ipServidor = GUILayout.TextField(ipServidor);
-
-        GUILayout.Label("Porta:");
-        string textoPorta = GUILayout.TextField(
-            portaServidor.ToString()
-        );
-
-        if (int.TryParse(textoPorta, out int novaPorta)
-            && novaPorta > 0 && novaPorta <= 65535)
-        {
-            portaServidor = novaPorta;
-        }
-
-        GUILayout.Space(10);
-
-        if (!conectado && !aguardandoResposta)
-        {
-            if (GUILayout.Button("Conectar"))
-            {
-                Conectar();
-            }
-        }
-
-        GUILayout.Label("Status: " + status);
-
-        if (conectado)
-        {
-            GUILayout.Label("Meu ID: " + playerID);
-            GUILayout.Label(statusPartida);
-        }
-
-        if (podeFicarPronto && !pronto)
-        {
-            if (GUILayout.Button("Estou pronto!"))
-            {
-                pronto = true;
-                podeFicarPronto = false;
-
-                EnviarMensagem("PLAYER_READY");
-
-                statusPartida = "Aguardando o outro jogador...";
-            }
-        }
-
-        if (conectado)
-        {
-            GUILayout.Label("Meu ID: " + playerID);
-        }
-
-        if (aguardandoResposta)
-        {
-            GUILayout.Label(
-                "Tentativa: " + tentativas + " / " + maxTentativas
-            );
-        }
-
-        GUILayout.EndArea();
-    }
-
     
 
     private void OnDestroy()

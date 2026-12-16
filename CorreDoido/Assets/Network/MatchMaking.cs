@@ -15,6 +15,11 @@ public class MatchmakingUI : MonoBehaviour
 
     private UDPClient udpClient;
 
+    [SerializeField] private GameObject painelPronto;
+    [SerializeField] private GameObject indicadorPronto;
+    [SerializeField] private TMP_Text textoContagem;
+    
+
     private void Start()
     {
         udpClient = UDPClient.Instance;
@@ -27,6 +32,13 @@ public class MatchmakingUI : MonoBehaviour
 
         udpClient.AoAtualizarStatus += AtualizarStatus;
         udpClient.AoIniciarCorrida += IniciarCorrida;
+        udpClient.AoAtualizarContagem += AtualizarContagem;
+
+        painelPronto.SetActive(false);
+        indicadorPronto.SetActive(false);
+        textoContagem.gameObject.SetActive(false);
+
+        udpClient.AoPrepararPartida += MostrarBotaoPronto;
     }
 
     private void OnDestroy()
@@ -35,6 +47,13 @@ public class MatchmakingUI : MonoBehaviour
 
         udpClient.AoAtualizarStatus -= AtualizarStatus;
         udpClient.AoIniciarCorrida -= IniciarCorrida;
+        udpClient.AoPrepararPartida -= MostrarBotaoPronto;
+        udpClient.AoAtualizarContagem -= AtualizarContagem;
+    }
+
+    private void MostrarBotaoPronto()
+    {
+        painelPronto.SetActive(true);
     }
 
     public void Conectar()
@@ -47,9 +66,13 @@ public class MatchmakingUI : MonoBehaviour
 
     public void FicarPronto()
     {
-        if (udpClient == null) return;
+        if (udpClient == null || !udpClient.PodeFicarPronto)
+            return;
 
         udpClient.FicarPronto();
+
+        indicadorPronto.SetActive(true);
+        painelPronto.SetActive(false);
     }
 
     private void AtualizarStatus(string mensagem)
@@ -59,6 +82,15 @@ public class MatchmakingUI : MonoBehaviour
 
     private void IniciarCorrida()
     {
+        indicadorPronto.SetActive(false);
+        textoContagem.gameObject.SetActive(false);
+
         SceneManager.LoadScene(cenaGameplay);
+    }
+
+    private void AtualizarContagem(string numero)
+    {
+        textoContagem.text = numero;
+        textoContagem.gameObject.SetActive(true);
     }
 }
