@@ -5,8 +5,18 @@ using System.Globalization;
 public class PlayerNetwork : MonoBehaviour
 {
     [Header("Veículos")]
-    [SerializeField] private Rigidbody2D meuVeiculo;
-    [SerializeField] private Rigidbody2D veiculoAdversario;
+    [SerializeField] private Rigidbody2D veiculo1;
+    [SerializeField] private Rigidbody2D veiculo2;
+    private Animator animAdversario;
+    private Vector2 ultimaPosicaoRecebida;
+    private bool erroConfiguracao = false;
+
+    [Header("Câmeras")]
+    [SerializeField] private Camera camera1;
+    [SerializeField] private Camera camera2;
+
+    private Rigidbody2D meuVeiculo;
+    private Rigidbody2D veiculoAdversario;
 
     [Header("Sincronização")]
     [SerializeField] private float intervaloEnvio = 0.05f;
@@ -38,6 +48,8 @@ public class PlayerNetwork : MonoBehaviour
     private float rotacaoAlvo;
 
     private bool recebeuPrimeiraPosicao;
+
+    private bool jogadoresConfigurados;
 
     private int IDAdversario
     {
@@ -109,7 +121,24 @@ public class PlayerNetwork : MonoBehaviour
         if (!udpClient.CorridaIniciada)
             return;
 
+        if (!jogadoresConfigurados)
+        {
+            if (erroConfiguracao)
+                return;
+
+            ConfigurarJogadores();
+
+            if (meuVeiculo == null || veiculoAdversario == null)
+            {
+                erroConfiguracao = true;
+                return;
+            }
+
+            jogadoresConfigurados = true;
+        }
+
         EnviarMinhaPosicao();
+
         AtualizarAdversario();
         AtualizarColetasPendentes();
     }
@@ -219,9 +248,14 @@ public class PlayerNetwork : MonoBehaviour
         sequenciaEnvio++;
     }
 
+    
     private void ReceberPosicaoAdversario(
         int id, int sequencia, Vector2 posicao, float rotacao)
     {
+        // Aguarda a configuração dos veículos.
+        if (!jogadoresConfigurados)
+            return;
+
         // Ignora mensagens que não sejam do adversário.
         if (id != IDAdversario)
             return;
@@ -235,20 +269,48 @@ public class PlayerNetwork : MonoBehaviour
         posicaoAlvo = posicao;
         rotacaoAlvo = rotacao;
 
-        // Posiciona o adversário na primeira mensagem.
+        // Inicializa o veículo na primeira mensagem.
         if (!recebeuPrimeiraPosicao)
         {
-            veiculoAdversario.position = posicaoAlvo;
-            veiculoAdversario.rotation = rotacaoAlvo;
+            ultimaPosicaoRecebida = posicao;
+
+            veiculoAdversario.position = posicao;
+            veiculoAdversario.rotation = rotacao;
+
+            animAdversario.SetBool("isWalking", false);
 
             recebeuPrimeiraPosicao = true;
+            return;
         }
+
+        // Verifica se houve deslocamento desde o último pacote.
+        bool estaSeMovendo = Vector2.Distance(
+            posicao,
+            ultimaPosicaoRecebida
+        ) > 0.01f;
+
+        animAdversario.SetBool("isWalking", estaSeMovendo);
+
+        ultimaPosicaoRecebida = posicao;
     }
+
 
     private void AtualizarAdversario()
     {
         if (!recebeuPrimeiraPosicao)
             return;
+
+        float diferencaX = posicaoAlvo.x - veiculoAdversario.position.x;
+
+        Vector3 escala = veiculoAdversario.transform.localScale;
+
+        if (diferencaX > 0.01f)
+            escala.x = Mathf.Abs(escala.x);
+        else if (diferencaX < -0.01f)
+            escala.x = -Mathf.Abs(escala.x);
+
+        veiculoAdversario.transform.localScale = escala;
+
 
         float fator = 1f - Mathf.Exp(
             -velocidadeSuavizacao * Time.fixedDeltaTime
@@ -265,6 +327,11 @@ public class PlayerNetwork : MonoBehaviour
             rotacaoAlvo,
             fator
         );
+
+        bool estaSeMovendo = Vector2.Distance(
+            posicaoAlvo,
+            ultimaPosicaoRecebida
+        ) > 0.01f;
 
         veiculoAdversario.MovePosition(novaPosicao);
         veiculoAdversario.MoveRotation(novaRotacao);
@@ -326,5 +393,78 @@ public class PlayerNetwork : MonoBehaviour
         {
             udpClient.SairDaPartida();
         }
+    }
+
+    
+    private void ConfigurarJogadores()
+    {
+        // Verifica as referências do Inspector.
+        if (veiculo1 == null || veiculo2 == null ||
+            camera1 == null || camera2 == null)
+        {
+            Debug.LogError("PlayerNetwork: faltam referências no Inspector!");
+            return;
+        }
+
+        PlayerMovement movimento1 = veiculo1.GetComponent<PlayerMovement>();
+        PlayerMovement movimento2 = veiculo2.GetComponent<PlayerMovement>();
+
+        if (movimento1 == null || movimento2 == null)
+        {
+            Debug.LogError("PlayerNetwork: os veículos precisam ter PlayerMovement!");
+            return;
+        }
+
+        Animator animator1 = veiculo1.GetComponent<Animator>();
+        Animator animator2 = veiculo2.GetComponent<Animator>();
+
+        if (animator1 == null || animator2 == null)
+        {
+            Debug.LogError("PlayerNetwork: os veículos precisam ter Animator!");
+            return;
+        }
+
+        int meuID = udpClient.PlayerID;
+
+        if (meuID == 1)
+        {
+            meuVeiculo = veiculo1;
+            veiculoAdversario = veiculo2;
+            animAdversario = animator2;
+        }
+        else if (meuID == 2)
+        {
+            meuVeiculo = veiculo2;
+            veiculoAdversario = veiculo1;
+            animAdversario = animator1;
+        }
+        else
+        {
+            Debug.LogError("ID de jogador inválido: " + meuID);
+            return;
+        }
+
+        // Configura a física do veículo remoto.
+        veiculoAdversario.gravityScale = 0f;
+        veiculoAdversario.linearVelocity = Vector2.zero;
+
+        // Define quem controla cada veículo.
+        movimento1.DefinirControleLocal(meuID == 1);
+        movimento2.DefinirControleLocal(meuID == 2);
+
+        // Ativa somente a câmera local.
+        camera1.gameObject.SetActive(meuID == 1);
+        camera2.gameObject.SetActive(meuID == 2);
+
+        // Reinicia a sincronização.
+        ultimaSequenciaRecebida = -1;
+        recebeuPrimeiraPosicao = false;
+        tempoEnvio = 0f;
+        sequenciaEnvio = 0;
+
+        posicaoAlvo = veiculoAdversario.position;
+        rotacaoAlvo = veiculoAdversario.rotation;
+
+        Debug.Log("Veículo local configurado. ID: " + meuID);
     }
 }

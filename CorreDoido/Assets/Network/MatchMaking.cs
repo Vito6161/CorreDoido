@@ -23,6 +23,7 @@ public class MatchmakingUI : MonoBehaviour
     private void Start()
     {
         udpClient = UDPClient.Instance;
+        textoStatus.text = "Desconectado";
 
         if (udpClient == null)
         {
@@ -39,6 +40,10 @@ public class MatchmakingUI : MonoBehaviour
         textoContagem.gameObject.SetActive(false);
 
         udpClient.AoPrepararPartida += MostrarBotaoPronto;
+        if (udpClient.PartidaEmPreparacao && udpClient.PodeFicarPronto)
+        {
+            MostrarBotaoPronto();
+        }
     }
 
     private void OnDestroy()

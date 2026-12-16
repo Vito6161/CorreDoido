@@ -24,6 +24,8 @@ public class PlayerMovement : MonoBehaviour
     private bool estaNoChao;
     private int pulosRestantes = 2;
 
+    private bool controleLocal = false;
+
     private void Awake()
     {
         rb = GetComponent<Rigidbody2D>();
@@ -32,6 +34,8 @@ public class PlayerMovement : MonoBehaviour
 
     private void Update()
     {
+        if (!controleLocal)
+            return;
         // Movimentação horizontal
         movimento = 0f;
 
@@ -56,6 +60,8 @@ public class PlayerMovement : MonoBehaviour
 
     private void FixedUpdate()
     {
+        if (!controleLocal)
+            return;
         // Movimento com inércia
         float velocidadeAlvo = movimento * velocidade;
 
@@ -77,6 +83,20 @@ public class PlayerMovement : MonoBehaviour
         else
         {
             anim.SetBool("isWalking", false);
+        }
+    }
+
+    public void DefinirControleLocal(bool ativo)
+    {
+        controleLocal = ativo;
+
+        if (!ativo)
+        {
+            if (anim != null)
+                anim.SetBool("isWalking", false);
+                
+            movimento = 0f;
+            rb.linearVelocity = new Vector2(0f, rb.linearVelocity.y);
         }
     }
 

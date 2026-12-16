@@ -74,6 +74,9 @@ public class UDPClient : MonoBehaviour
         get { return instance; }
     }
     
+    public bool PartidaEmPreparacao =>
+        podeFicarPronto || pronto;
+
     public bool PodeFicarPronto => podeFicarPronto && !pronto;
 
     private static UDPClient instance;
@@ -120,10 +123,16 @@ public class UDPClient : MonoBehaviour
         if (conectado || aguardandoResposta)
             return;
 
-        playerID = 0;
+        playerID = -1;
         corridaIniciada = false;
         aguardandoResposta = false;
         tentativas = 0;
+
+        podeFicarPronto = false;
+        pronto = false;
+        statusPartida = "";
+
+        while (filaRespostas.TryDequeue(out _)) { }
 
         // Valida o endereço IP.
         if (!IPAddress.TryParse(ipServidor, out IPAddress endereco))
@@ -277,7 +286,7 @@ public class UDPClient : MonoBehaviour
                 aguardandoResposta = false;
                 status = "Servidor não respondeu";
                 AoAtualizarStatus?.Invoke(status);
-
+                
                 Debug.LogWarning(status);
             }
         }
@@ -313,8 +322,8 @@ public class UDPClient : MonoBehaviour
                 conectado = false;
                 aguardandoResposta = false;
                 status = "Servidor cheio";
+
                 AoAtualizarStatus?.Invoke(status);
-                
 
                 break;
 
@@ -328,11 +337,14 @@ public class UDPClient : MonoBehaviour
             case "PREPARING":
 
                 statusPartida = "Partida encontrada! Fique pronto.";
-                podeFicarPronto = true;
-                pronto = false;
+
+                if (!pronto)
+                {
+                    podeFicarPronto = true;
+                    AoPrepararPartida?.Invoke();
+                }
 
                 AoAtualizarStatus?.Invoke(statusPartida);
-                AoPrepararPartida?.Invoke();
 
                 break;
 
@@ -376,6 +388,7 @@ public class UDPClient : MonoBehaviour
                 AoAtualizarStatus?.Invoke(status);
                 break;
 
+            
             case "PLAYER_POSITION":
 
                 if (partes.Length == 6 &&
@@ -388,7 +401,12 @@ public class UDPClient : MonoBehaviour
                     float.TryParse(partes[5], NumberStyles.Float,
                         CultureInfo.InvariantCulture, out float rotacao))
                 {
-                    if (idAdversario != playerID)
+                    bool valoresValidos =
+                        !float.IsNaN(x) && !float.IsInfinity(x) &&
+                        !float.IsNaN(y) && !float.IsInfinity(y) &&
+                        !float.IsNaN(rotacao) && !float.IsInfinity(rotacao);
+
+                    if (valoresValidos && idAdversario != playerID)
                     {
                         AoReceberPosicaoAdversario?.Invoke(
                             idAdversario,
@@ -400,6 +418,7 @@ public class UDPClient : MonoBehaviour
                 }
 
                 break;
+
 
                 case "POWER_PICKUP":
 
@@ -534,6 +553,15 @@ public class UDPClient : MonoBehaviour
         conectado = false;
         aguardandoResposta = false;
         corridaIniciada = false;
+
+        playerID = -1;
+        podeFicarPronto = false;
+        pronto = false;
+
+        status = "Desconectado";
+        statusPartida = "";
+
+        while (filaRespostas.TryDequeue(out _)) { }
 
         Debug.Log("Saí da partida. Cliente desconectado.");
     }
