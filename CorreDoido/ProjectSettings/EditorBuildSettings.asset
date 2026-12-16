@@ -11,5 +11,8 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/FindServer.unity
     guid: 0530607e4a62e39458ee2cdcb3eaa2fd
+  - enabled: 1
+    path: Assets/Scenes/Corrida.unity
+    guid: ac6c8d9c58b731140b83d573ae7db7b5
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 2bcd2660ca9b64942af0de543d8d7100, type: 3}

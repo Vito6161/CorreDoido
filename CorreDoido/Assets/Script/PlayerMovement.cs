@@ -5,11 +5,11 @@ using UnityEngine.InputSystem;
 public class PlayerMovement : MonoBehaviour
 {
     [Header("Movimentação")]
-    [SerializeField] private float velocidade = 5f;
-    [SerializeField] private float forcaPulo = 10f;
+    [SerializeField] public float velocidade = 5f;
+    [SerializeField] public float forcaPulo = 10f;
 
     [Header("Inércia")]
-    [SerializeField] private float desaceleracao = 10f;
+    [SerializeField] public float desaceleracao = 10f;
 
     [Header("GroundCheck")]
     [SerializeField] private Transform groundCheck;
@@ -28,6 +28,7 @@ public class PlayerMovement : MonoBehaviour
     {
         rb = GetComponent<Rigidbody2D>();
     }
+
 
     private void Update()
     {
@@ -88,7 +89,7 @@ public class PlayerMovement : MonoBehaviour
         );
 
         if (estaNoChao)
-            pulosRestantes = 2;
+            pulosRestantes = 1;
     }
 
     private void Pular()

@@ -38,8 +38,12 @@ public class UDPClient : MonoBehaviour
     private bool pronto;
     private string statusPartida = "";
 
-    public event Action<int, int, Vector2, float>
-    AoReceberPosicaoAdversario;
+    public event Action<int, int, Vector2, float> AoReceberPosicaoAdversario;
+    public event Action<int> AoReceberColetaPoder;
+    public event Action<int> AoColetarPoderConfirmado;
+    public event Action<int> AoColetarPoderRejeitado;
+
+    public event Action<int> AoFinalizarCorrida;
 
     private bool corridaIniciada;
 
@@ -77,6 +81,7 @@ public class UDPClient : MonoBehaviour
 
         DontDestroyOnLoad(gameObject);
     }
+
 
     private void IniciarCliente()
     {
@@ -363,6 +368,53 @@ public class UDPClient : MonoBehaviour
 
                 break;
 
+                case "POWER_PICKUP":
+
+                    if (partes.Length >= 2 &&
+                        int.TryParse(partes[1], out int idPoder))
+                    {
+                        AoReceberColetaPoder?.Invoke(idPoder);
+                        Debug.Log("Adversário coletou o poder: " + idPoder);
+                    }
+
+                    break;
+
+                case "POWER_PICKUP_ACCEPTED":
+                {
+                    if (partes.Length >= 2 && int.TryParse(partes[1], out int idPoderAccepted))
+                    {
+                        AoColetarPoderConfirmado?.Invoke(idPoderAccepted);
+                        Debug.Log("Servidor confirmou a coleta do poder: " + idPoderAccepted);
+                    }
+                    break;
+                }
+
+                case "POWER_PICKUP_REJECTED":
+                {
+                    if (partes.Length >= 2 &&
+                        int.TryParse(partes[1], out int idPoderRejeitado))
+                    {
+                        AoColetarPoderRejeitado?.Invoke(idPoderRejeitado);
+                        Debug.Log("Servidor rejeitou a coleta do poder: " + idPoderRejeitado);
+                    }
+                    break;
+                }
+
+                case "RACE_FINISHED":
+                {
+                    if (partes.Length >= 2 &&
+                        int.TryParse(partes[1], out int vencedor))
+                    {
+                        corridaIniciada = false;
+
+                        AoFinalizarCorrida?.Invoke(vencedor);
+
+                        Debug.Log("Corrida finalizada! Vencedor: " + vencedor);
+                    }
+
+                    break;
+                }
+
             default:
 
                 status = resposta;
@@ -371,7 +423,7 @@ public class UDPClient : MonoBehaviour
     }
 
 
-
+    
     private void OnGUI()
     {
         GUILayout.BeginArea(new Rect(10, 10, 300, 250));
@@ -438,9 +490,15 @@ public class UDPClient : MonoBehaviour
         GUILayout.EndArea();
     }
 
+    
+
     private void OnDestroy()
     {
-        PararCliente();
+        if (instance == this)
+        {
+            PararCliente();
+            instance = null;
+        }
     }
 
     private void OnApplicationQuit()

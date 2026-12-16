@@ -1,13 +1,10 @@
-
+using System.Collections.Generic;
 using UnityEngine;
 using System.Globalization;
-using UnityEngine.SceneManagement;
 
 public class PlayerNetwork : MonoBehaviour
 {
-    [Header("Referências")]
-    private UDPClient udpClient;
-
+    [Header("Veículos")]
     [SerializeField] private Rigidbody2D meuVeiculo;
     [SerializeField] private Rigidbody2D veiculoAdversario;
 
@@ -15,9 +12,24 @@ public class PlayerNetwork : MonoBehaviour
     [SerializeField] private float intervaloEnvio = 0.05f;
     [SerializeField] private float velocidadeSuavizacao = 15f;
 
-    private float tempoEnvio;
+    private Dictionary<int, Poderes> coletasPendentes =
+    new Dictionary<int, Poderes>();
 
-    private int sequenciaEnvio = 0;
+    private Dictionary<int, float> proximoReenvio =
+        new Dictionary<int, float>();
+
+    [SerializeField] private float intervaloReenvio = 0.5f;
+
+    private UDPClient udpClient;
+
+    private float proximoReenvioVitoria;
+
+    private bool solicitouVitoria;
+
+    public event System.Action<int> AoFinalizarCorrida;
+
+    private float tempoEnvio;
+    private int sequenciaEnvio;
     private int ultimaSequenciaRecebida = -1;
 
     private Vector2 posicaoAlvo;
@@ -25,14 +37,34 @@ public class PlayerNetwork : MonoBehaviour
 
     private bool recebeuPrimeiraPosicao;
 
+    private int IDAdversario
+    {
+        get
+        {
+            return udpClient.PlayerID == 1 ? 2 : 1;
+        }
+    }
+
     private void OnEnable()
     {
+        udpClient = UDPClient.Instance;
+
         if (udpClient != null)
         {
             udpClient.AoReceberPosicaoAdversario +=
                 ReceberPosicaoAdversario;
-        }
 
+            udpClient.AoReceberColetaPoder +=
+                ReceberColetaPoder;
+
+            udpClient.AoColetarPoderConfirmado += ConfirmarColetaPoder;
+            udpClient.AoColetarPoderRejeitado += RejeitarColetaPoder;
+            udpClient.AoFinalizarCorrida += FinalizarCorrida;
+        }
+        else
+        {
+            Debug.LogError("UDPClient não encontrado!");
+        }
     }
 
     private void OnDisable()
@@ -41,25 +73,110 @@ public class PlayerNetwork : MonoBehaviour
         {
             udpClient.AoReceberPosicaoAdversario -=
                 ReceberPosicaoAdversario;
-        }
-    
-    }
 
-    private void Start()
-    {
-        udpClient = UDPClient.Instance;
+            udpClient.AoReceberColetaPoder -=
+                ReceberColetaPoder;
+
+            udpClient.AoColetarPoderConfirmado -= ConfirmarColetaPoder;
+            udpClient.AoColetarPoderRejeitado -= RejeitarColetaPoder;
+            udpClient.AoFinalizarCorrida -= FinalizarCorrida;
+        }
     }
 
     private void FixedUpdate()
     {
-        if (udpClient == null)
+        if (udpClient == null || !udpClient.Conectado)
             return;
 
-        if (!udpClient.Conectado || !udpClient.CorridaIniciada)
+        AtualizarSolicitacaoVitoria();
+
+        if (!udpClient.CorridaIniciada)
             return;
 
         EnviarMinhaPosicao();
         AtualizarAdversario();
+        AtualizarColetasPendentes();
+    }
+
+    public void EnviarColetaPoder(int id, Poderes poder)
+    {
+        if (udpClient == null || !udpClient.Conectado)
+            return;
+
+        // Evita enviar várias solicitações para o mesmo objeto.
+        if (coletasPendentes.ContainsKey(id))
+            return;
+
+        coletasPendentes.Add(id, poder);
+
+        // Permite o primeiro envio imediatamente.
+        proximoReenvio[id] = Time.time;
+
+        udpClient.EnviarMensagem("POWER_PICKUP|" + id);
+
+        Debug.Log("Solicitando coleta do poder: " + id);
+    }
+
+    private void ConfirmarColetaPoder(int id)
+    {
+        if (!coletasPendentes.TryGetValue(id, out Poderes poder))
+            return;
+
+        coletasPendentes.Remove(id);
+        proximoReenvio.Remove(id);
+
+        if (poder != null)
+            poder.ConfirmarColeta();
+
+        Debug.Log("Coleta confirmada: " + id);
+    }
+
+    private void RejeitarColetaPoder(int id)
+    {
+        if (!coletasPendentes.TryGetValue(id, out Poderes poder))
+            return;
+
+        coletasPendentes.Remove(id);
+        proximoReenvio.Remove(id);
+
+        if (poder != null)
+            poder.RecusarColeta();
+
+        Debug.Log("Coleta rejeitada: " + id);
+    }
+
+    private void ReceberColetaPoder(int id)
+    {
+        PowerUpNetworkID[] poderes =
+            FindObjectsByType<PowerUpNetworkID>(
+                FindObjectsSortMode.None
+            );
+
+        foreach (PowerUpNetworkID poder in poderes)
+        {
+            if (poder.ID == id)
+            {
+                Destroy(poder.gameObject);
+                break;
+            }
+        }
+    }
+
+    private void AtualizarColetasPendentes()
+    {
+        List<int> ids = new List<int>(coletasPendentes.Keys);
+
+        foreach (int id in ids)
+        {
+            if (Time.time < proximoReenvio[id])
+                continue;
+
+            udpClient.EnviarMensagem("POWER_PICKUP|" + id);
+
+            proximoReenvio[id] = Time.time + intervaloReenvio;
+
+            Debug.Log("Reenviando solicitação de coleta: " + id);
+        }
     }
 
     private void EnviarMinhaPosicao()
@@ -87,12 +204,13 @@ public class PlayerNetwork : MonoBehaviour
     }
 
     private void ReceberPosicaoAdversario(
-        int id,
-        int sequencia,
-        Vector2 posicao,
-        float rotacao)
+        int id, int sequencia, Vector2 posicao, float rotacao)
     {
-        // Descarta pacotes antigos ou repetidos.
+        // Ignora mensagens que não sejam do adversário.
+        if (id != IDAdversario)
+            return;
+
+        // Ignora pacotes antigos ou repetidos.
         if (sequencia <= ultimaSequenciaRecebida)
             return;
 
@@ -101,7 +219,7 @@ public class PlayerNetwork : MonoBehaviour
         posicaoAlvo = posicao;
         rotacaoAlvo = rotacao;
 
-        // Na primeira atualização, posiciona imediatamente.
+        // Posiciona o adversário na primeira mensagem.
         if (!recebeuPrimeiraPosicao)
         {
             veiculoAdversario.position = posicaoAlvo;
@@ -134,5 +252,55 @@ public class PlayerNetwork : MonoBehaviour
 
         veiculoAdversario.MovePosition(novaPosicao);
         veiculoAdversario.MoveRotation(novaRotacao);
+    }
+
+    private void FinalizarCorrida(int vencedor)
+    {
+        solicitouVitoria = false;
+        
+        Debug.Log("Corrida encerrada! Vencedor: " + vencedor);
+
+        // Limpa as coletas que ainda estavam aguardando confirmação.
+        coletasPendentes.Clear();
+        proximoReenvio.Clear();
+
+        AoFinalizarCorrida?.Invoke(vencedor);
+    }
+
+    public bool EhMeuVeiculo(Collider2D colisor)
+    {
+        return colisor.attachedRigidbody == meuVeiculo;
+    }
+
+    public void SolicitarVitoria()
+    {
+        if (solicitouVitoria)
+            return;
+
+        if (udpClient == null ||
+            !udpClient.Conectado ||
+            !udpClient.CorridaIniciada)
+            return;
+
+        solicitouVitoria = true;
+
+        udpClient.EnviarMensagem("FINISH_REQUEST");
+
+        Debug.Log("Solicitação de vitória enviada ao servidor.");
+    }
+
+    private void AtualizarSolicitacaoVitoria()
+    {
+        if (!solicitouVitoria || udpClient == null)
+            return;
+
+        if (Time.time < proximoReenvioVitoria)
+            return;
+
+        udpClient.EnviarMensagem("FINISH_REQUEST");
+
+        proximoReenvioVitoria = Time.time + intervaloReenvio;
+
+        Debug.Log("Reenviando solicitação de chegada.");
     }
 }
