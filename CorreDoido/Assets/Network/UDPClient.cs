@@ -47,6 +47,11 @@ public class UDPClient : MonoBehaviour
 
     public event Action<int> AoEliminarJogador;
 
+    public event Action<string> AoAtualizarStatus;
+    public event Action AoPrepararPartida;
+    public event Action<string> AoAtualizarContagem;
+    public event Action AoIniciarCorrida;
+
     private bool corridaIniciada;
 
     public bool Conectado
@@ -112,6 +117,11 @@ public class UDPClient : MonoBehaviour
     {
         if (conectado || aguardandoResposta)
             return;
+
+        playerID = 0;
+        corridaIniciada = false;
+        aguardandoResposta = false;
+        tentativas = 0;
 
         // Valida o endereço IP.
         if (!IPAddress.TryParse(ipServidor, out IPAddress endereco))
@@ -289,6 +299,7 @@ public class UDPClient : MonoBehaviour
                     aguardandoResposta = false;
 
                     status = "Conectado! ID: " + playerID;
+                    AoAtualizarStatus?.Invoke(status);
                 }
 
                 break;
@@ -298,12 +309,15 @@ public class UDPClient : MonoBehaviour
                 conectado = false;
                 aguardandoResposta = false;
                 status = "Servidor cheio";
+                AoAtualizarStatus?.Invoke(status);
 
                 break;
 
             case "WAITING_PLAYER":
 
                 statusPartida = "Aguardando outro jogador...";
+                AoAtualizarStatus?.Invoke(statusPartida);
+
                 break;
 
             case "PREPARING":
@@ -312,6 +326,9 @@ public class UDPClient : MonoBehaviour
                 podeFicarPronto = true;
                 pronto = false;
 
+                AoAtualizarStatus?.Invoke(statusPartida);
+                AoPrepararPartida?.Invoke();
+
                 break;
 
             case "PLAYER_READY":
@@ -319,6 +336,7 @@ public class UDPClient : MonoBehaviour
                 if (partes.Length >= 2)
                 {
                     statusPartida = "Jogador " + partes[1] + " está pronto!";
+                    AoAtualizarStatus?.Invoke(statusPartida);
                 }
 
                 break;
@@ -328,21 +346,29 @@ public class UDPClient : MonoBehaviour
                 if (partes.Length >= 2)
                 {
                     statusPartida = "Corrida começa em " + partes[1];
+
+                    AoAtualizarContagem?.Invoke(partes[1]);
+                    AoAtualizarStatus?.Invoke(statusPartida);
                 }
 
                 break;
 
             case "GAME_START":
+
                 corridaIniciada = true;
                 statusPartida = "CORRIDA INICIADA!";
                 podeFicarPronto = false;
 
+                AoIniciarCorrida?.Invoke();
+
                 Debug.Log("A corrida começou!");
+
                 break;
 
             case "NETWORK_ERROR":
 
                 status = "Erro na comunicação";
+                AoAtualizarStatus?.Invoke(status);
                 break;
 
             case "PLAYER_POSITION":
@@ -432,9 +458,16 @@ public class UDPClient : MonoBehaviour
                     break;
                 }
 
+                case "MATCH_CLOSING":
+                {
+                    Debug.Log("O servidor ainda está encerrando a partida anterior. Aguarde.");
+                    break;
+                }
+
             default:
 
                 status = resposta;
+                AoAtualizarStatus?.Invoke(status);
                 break;
         }
     }
@@ -548,5 +581,35 @@ public class UDPClient : MonoBehaviour
         corridaIniciada = false;
 
         Debug.Log("Cliente UDP encerrado.");
+    }
+
+    public void SairDaPartida()
+    {
+        if (conectado && cliente != null)
+        {
+            EnviarMensagem("LEAVE_MATCH");
+        }
+
+        PararCliente();
+
+        conectado = false;
+        aguardandoResposta = false;
+        corridaIniciada = false;
+
+        Debug.Log("Saí da partida. Cliente desconectado.");
+    }
+
+    public void FicarPronto()
+    {
+        if (!conectado || !podeFicarPronto || pronto)
+            return;
+
+        pronto = true;
+        podeFicarPronto = false;
+
+        EnviarMensagem("PLAYER_READY");
+
+        statusPartida = "Aguardando o outro jogador...";
+        AoAtualizarStatus?.Invoke(statusPartida);
     }
 }

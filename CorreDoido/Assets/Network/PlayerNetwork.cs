@@ -319,4 +319,12 @@ public class PlayerNetwork : MonoBehaviour
 
         Debug.Log("Reenviando solicitação de chegada.");
     }
+
+    public void SairDaPartida()
+    {
+        if (udpClient != null)
+        {
+            udpClient.SairDaPartida();
+        }
+    }
 }
