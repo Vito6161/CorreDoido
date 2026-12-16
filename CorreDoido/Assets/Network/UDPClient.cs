@@ -45,6 +45,8 @@ public class UDPClient : MonoBehaviour
 
     public event Action<int> AoFinalizarCorrida;
 
+    public event Action<int> AoEliminarJogador;
+
     private bool corridaIniciada;
 
     public bool Conectado
@@ -410,6 +412,21 @@ public class UDPClient : MonoBehaviour
                         AoFinalizarCorrida?.Invoke(vencedor);
 
                         Debug.Log("Corrida finalizada! Vencedor: " + vencedor);
+                    }
+
+                    break;
+                }
+
+                case "PLAYER_ELIMINATED":
+                {
+                    if (partes.Length >= 2 &&
+                        int.TryParse(partes[1], out int jogadorEliminado))
+                    {
+                        corridaIniciada = false;
+
+                        AoEliminarJogador?.Invoke(jogadorEliminado);
+
+                        Debug.Log("Jogador eliminado: " + jogadorEliminado);
                     }
 
                     break;

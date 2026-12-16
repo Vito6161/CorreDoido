@@ -22,6 +22,8 @@ public class PlayerNetwork : MonoBehaviour
 
     private UDPClient udpClient;
 
+    public event System.Action<int> AoEliminarJogador;
+
     private float proximoReenvioVitoria;
 
     private bool solicitouVitoria;
@@ -60,6 +62,7 @@ public class PlayerNetwork : MonoBehaviour
             udpClient.AoColetarPoderConfirmado += ConfirmarColetaPoder;
             udpClient.AoColetarPoderRejeitado += RejeitarColetaPoder;
             udpClient.AoFinalizarCorrida += FinalizarCorrida;
+            udpClient.AoEliminarJogador += ReceberEliminacao;
         }
         else
         {
@@ -80,7 +83,20 @@ public class PlayerNetwork : MonoBehaviour
             udpClient.AoColetarPoderConfirmado -= ConfirmarColetaPoder;
             udpClient.AoColetarPoderRejeitado -= RejeitarColetaPoder;
             udpClient.AoFinalizarCorrida -= FinalizarCorrida;
+            udpClient.AoEliminarJogador -= ReceberEliminacao;
         }
+    }
+
+    private void ReceberEliminacao(int jogadorEliminado)
+    {
+        solicitouVitoria = false;
+
+        coletasPendentes.Clear();
+        proximoReenvio.Clear();
+
+        Debug.Log("Jogador eliminado: " + jogadorEliminado);
+
+        AoEliminarJogador?.Invoke(jogadorEliminado);
     }
 
     private void FixedUpdate()
@@ -257,7 +273,7 @@ public class PlayerNetwork : MonoBehaviour
     private void FinalizarCorrida(int vencedor)
     {
         solicitouVitoria = false;
-        
+
         Debug.Log("Corrida encerrada! Vencedor: " + vencedor);
 
         // Limpa as coletas que ainda estavam aguardando confirmação.
