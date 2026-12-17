@@ -51,6 +51,10 @@ public class PlayerNetwork : MonoBehaviour
 
     private bool jogadoresConfigurados;
 
+    private RigidbodyConstraints2D restricoesVeiculo1;
+    private RigidbodyConstraints2D restricoesVeiculo2;
+    private bool restricoesSalvas = false;
+
     private int IDAdversario
     {
         get
@@ -466,5 +470,36 @@ public class PlayerNetwork : MonoBehaviour
         rotacaoAlvo = veiculoAdversario.rotation;
 
         Debug.Log("Veículo local configurado. ID: " + meuID);
+    }
+
+    public void CongelarVeiculos()
+    {
+        if (!restricoesSalvas)
+        {
+            restricoesVeiculo1 = veiculo1.constraints;
+            restricoesVeiculo2 = veiculo2.constraints;
+
+            restricoesSalvas = true;
+        }
+
+        veiculo1.linearVelocity = Vector2.zero;
+        veiculo2.linearVelocity = Vector2.zero;
+
+        veiculo1.angularVelocity = 0f;
+        veiculo2.angularVelocity = 0f;
+
+        veiculo1.constraints = RigidbodyConstraints2D.FreezeAll;
+        veiculo2.constraints = RigidbodyConstraints2D.FreezeAll;
+    }
+
+    public void DescongelarVeiculos()
+    {
+        if (!restricoesSalvas)
+            return;
+
+        veiculo1.constraints = restricoesVeiculo1;
+        veiculo2.constraints = restricoesVeiculo2;
+
+        restricoesSalvas = false;
     }
 }
