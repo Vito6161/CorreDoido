@@ -18,7 +18,8 @@ public class MatchmakingUI : MonoBehaviour
     [SerializeField] private GameObject painelPronto;
     [SerializeField] private GameObject indicadorPronto;
     [SerializeField] private TMP_Text textoContagem;
-    
+    [SerializeField] private GameObject painelPreto;
+     
 
     private void Start()
     {
@@ -38,6 +39,7 @@ public class MatchmakingUI : MonoBehaviour
         painelPronto.SetActive(false);
         indicadorPronto.SetActive(false);
         textoContagem.gameObject.SetActive(false);
+        painelPreto.SetActive(false);
 
         udpClient.AoPrepararPartida += MostrarBotaoPronto;
         if (udpClient.PartidaEmPreparacao && udpClient.PodeFicarPronto)
@@ -89,6 +91,7 @@ public class MatchmakingUI : MonoBehaviour
     {
         indicadorPronto.SetActive(false);
         textoContagem.gameObject.SetActive(false);
+        painelPreto.SetActive(false);
 
         SceneManager.LoadScene(cenaGameplay);
     }
@@ -97,5 +100,6 @@ public class MatchmakingUI : MonoBehaviour
     {
         textoContagem.text = numero;
         textoContagem.gameObject.SetActive(true);
+        painelPreto.SetActive(true);
     }
 }
